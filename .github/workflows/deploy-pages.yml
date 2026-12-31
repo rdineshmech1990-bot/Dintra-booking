@@ -28,6 +28,9 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      - name: Prepare site entry point
+        run: cp 'index (1).html' index.html
+
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
