@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0f766e" />
   <title>DINTRA Bus-Feeder | புக்கிங்</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --primary: #0f766e;
@@ -65,6 +66,26 @@
       font-size: 11.5px; font-weight: 800; text-transform: uppercase;
       letter-spacing: 0.6px; color: var(--primary-dark);
     }
+    .smart-box {
+      background: #f0fdfa; border: 1.5px dashed #99f6e4;
+      border-radius: 14px; padding: 12px; display: grid; gap: 8px;
+    }
+    .smart-heading {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      color: var(--primary-dark); font-size: 12px; font-weight: 800;
+    }
+    .smart-heading select {
+      width: auto; padding: 4px 6px; font-size: 11px; border-radius: 7px;
+    }
+    .smart-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .smart-btn {
+      padding: 10px 6px; border: 1.5px solid var(--primary); border-radius: 10px;
+      background: #fff; color: var(--primary-dark); font-size: 12px; font-weight: 800;
+      cursor: pointer;
+    }
+    .smart-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .smart-status { min-height: 16px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+    .smart-note { color: var(--muted); font-size: 10.5px; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     label { font-size: 12.5px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px; }
     input, select, textarea {
@@ -143,6 +164,25 @@
         <option value="அரியலூர்">அரியலூர்</option>
         <option value="தஞ்சாவூர்">தஞ்சாவூர்</option>
       </select>
+
+      <div class="smart-box">
+        <div class="smart-heading">
+          <span>🎙️ Auto-Fill Assistant</span>
+          <select id="voiceLang" aria-label="Voice recognition language">
+            <option value="ta-IN">தமிழ்</option>
+            <option value="en-IN">English (India)</option>
+          </select>
+        </div>
+        <div class="smart-actions">
+          <button type="button" class="smart-btn" id="voiceBtn">🎤 Speak Details</button>
+          <button type="button" class="smart-btn" id="ticketBtn">🧾 Upload Ticket</button>
+          <input type="file" id="ticketInput" accept="image/*" hidden />
+        </div>
+        <div class="smart-status" id="smartStatus" aria-live="polite">
+          Speak or upload a ticket to fill booking details. Pickup and destination stay manual.
+        </div>
+        <div class="smart-note">Pickup and destination are never changed by auto-fill.</div>
+      </div>
 
       <div class="section">
         <div class="section-title">⏱️ நேரம் &amp; பஸ் விவரம்</div>
@@ -407,6 +447,161 @@
     vehicleEl.addEventListener("change", calculateFare);
     paxEl.addEventListener("input", calculateFare);
     calculateFare();
+
+    const voiceBtn = document.getElementById("voiceBtn");
+    const ticketBtn = document.getElementById("ticketBtn");
+    const ticketInput = document.getElementById("ticketInput");
+    const smartStatus = document.getElementById("smartStatus");
+    const HUB_ALIASES = [
+      { value: "திருவாரூர்", names: ["திருவாரூர்", "thiruvarur", "tiruvarur"] },
+      { value: "மன்னார்குடி", names: ["மன்னார்குடி", "mannargudi", "mannarkudi"] },
+      { value: "நன்னிலம்", names: ["நன்னிலம்", "nannilam"] },
+      { value: "திருச்சி", names: ["திருச்சி", "trichy", "tiruchirappalli"] },
+      { value: "அரியலூர்", names: ["அரியலூர்", "ariyalur"] },
+      { value: "தஞ்சாவூர்", names: ["தஞ்சாவூர்", "thanjavur", "tanjore"] }
+    ];
+
+    function setHub(hub) {
+      hubEl.value = hub;
+      document.querySelectorAll(".hub-chip").forEach(chip => {
+        chip.classList.toggle("active", chip.dataset.hub === hub);
+      });
+      calculateFare();
+    }
+
+    function localDateValue(date) {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    }
+
+    function parseAndFillText(rawText, source) {
+      const text = rawText.replace(/\s+/g, " ").trim();
+      const lower = text.toLowerCase();
+      const filled = [];
+      const phoneMatch = text.match(/(?:\+91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})/);
+      if (phoneMatch) {
+        const phone = phoneMatch[1].replace(/\D/g, "").slice(-10);
+        if (phone.length === 10) {
+          document.getElementById("phone").value = phone;
+          filled.push("phone");
+        }
+      }
+
+      const hubMatch = HUB_ALIASES.find(hub => hub.names.some(name => lower.includes(name.toLowerCase())));
+      if (hubMatch) {
+        setHub(hubMatch.value);
+        filled.push("hub");
+      }
+
+      const nameMatch = text.match(/(?:name|passenger|பெயர்)\s*(?:is|:|-)?\s*([\p{L}][\p{L}\s.'-]{1,30}?)(?=\s+(?:phone|mobile|number|hub|from|to|date|time|passengers?|pax|seat|pnr|ticket)|$)/iu);
+      if (nameMatch) {
+        document.getElementById("name").value = nameMatch[1].trim();
+        filled.push("name");
+      }
+
+      const paxMatch = text.match(/(?:passengers?|pax|persons?|seats?|பயணிகள்)\s*(?:is|:)?\s*(\d)/i) ||
+        text.match(/(\d)\s*(?:passengers?|pax|persons?|seats?|பயணிகள்)/i);
+      if (paxMatch) {
+        paxEl.value = String(Math.min(8, Math.max(1, Number(paxMatch[1]))));
+        calculateFare();
+        filled.push("passengers");
+      }
+
+      if (lower.includes("tomorrow") || lower.includes("நாளை")) {
+        const date = new Date();
+        date.setDate(date.getDate() + 1);
+        dateEl.value = localDateValue(date);
+        filled.push("date");
+      } else if (lower.includes("today") || lower.includes("இன்று")) {
+        dateEl.value = localDateValue(new Date());
+        filled.push("date");
+      } else {
+        const dateMatch = text.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/) ||
+          text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2}|\d{2})\b/);
+        if (dateMatch) {
+          const date = dateMatch[1].startsWith("20")
+            ? `${dateMatch[1]}-${dateMatch[2].padStart(2, "0")}-${dateMatch[3].padStart(2, "0")}`
+            : `${dateMatch[3].length === 2 ? "20" + dateMatch[3] : dateMatch[3]}-${dateMatch[2].padStart(2, "0")}-${dateMatch[1].padStart(2, "0")}`;
+          dateEl.value = date;
+          filled.push("date");
+        }
+      }
+
+      const timeMatch = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i) ||
+        text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      if (timeMatch) {
+        let hour = Number(timeMatch[1]);
+        const minute = timeMatch[2] || "00";
+        const ampm = timeMatch[3]?.toLowerCase();
+        if (ampm === "pm" && hour < 12) hour += 12;
+        if (ampm === "am" && hour === 12) hour = 0;
+        if (hour < 24) {
+          reachTimeEl.value = `${String(hour).padStart(2, "0")}:${minute}`;
+          reachTimeEl.dispatchEvent(new Event("change"));
+          filled.push("bus time");
+        }
+      }
+
+      const ticketMatch = text.match(/(?:pnr|ticket|ref|booking)\s*(?:no|number|id|:|#)?\s*([A-Z0-9]{5,14})/i);
+      if (ticketMatch) {
+        document.getElementById("ticket").value = ticketMatch[1].toUpperCase();
+        filled.push("ticket");
+      }
+
+      smartStatus.textContent = filled.length
+        ? `${source} filled: ${filled.join(", ")}. Check the details before booking.`
+        : `${source} was read, but no booking fields matched. Try saying “name, phone, hub, date and bus time.”`;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      voiceBtn.addEventListener("click", () => {
+        recognition.lang = document.getElementById("voiceLang").value;
+        smartStatus.textContent = "Listening… say the passenger name, phone, hub, date, time or passenger count.";
+        try {
+          recognition.start();
+          voiceBtn.disabled = true;
+          voiceBtn.textContent = "🎤 Listening…";
+        } catch (error) {
+          smartStatus.textContent = "Microphone is busy. Please try again.";
+        }
+      });
+      recognition.onresult = event => parseAndFillText(event.results[0][0].transcript, "Voice");
+      recognition.onerror = event => {
+        smartStatus.textContent = `Voice error: ${event.error}. Check microphone permission and try again.`;
+      };
+      recognition.onend = () => {
+        voiceBtn.disabled = false;
+        voiceBtn.textContent = "🎤 Speak Details";
+      };
+    } else {
+      voiceBtn.disabled = true;
+      smartStatus.textContent = "Voice input is not supported in this browser. You can still upload a ticket image.";
+    }
+
+    ticketBtn.addEventListener("click", () => ticketInput.click());
+    ticketInput.addEventListener("change", async () => {
+      const file = ticketInput.files[0];
+      if (!file) return;
+      ticketBtn.disabled = true;
+      smartStatus.textContent = "Reading ticket image… please wait.";
+      try {
+        if (!window.Tesseract) throw new Error("Ticket reader is unavailable.");
+        const result = await window.Tesseract.recognize(file, "eng");
+        parseAndFillText(result.data.text || "", "Ticket");
+      } catch (error) {
+        smartStatus.textContent = "Could not read the ticket image. Try a clearer photo.";
+        console.error("Ticket OCR failed:", error);
+      } finally {
+        ticketBtn.disabled = false;
+        ticketInput.value = "";
+      }
+    });
 
     document.getElementById("bookingForm").addEventListener("submit", (e) => {
       e.preventDefault();
