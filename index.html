@@ -275,8 +275,17 @@
   </div>
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyAf__CSEUb5_irmPkV7fpnooyo81Vo4qqM6sbX027zooFAAMgURg8mn6mMcSy_dYVz7g/exec";
+    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyAf__CSEUb5_irmPkV7fpnooyo81Vo4qqM6sbX027zooFAAMgURg8mn6mMcSy_dYVz7g/exec";
     const ADMIN_PHONE = "919894372657";
+
+    async function sendToSheet(payload) {
+      await fetch(APPS_SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+    }
 
     const HUB_STOPS = {
       "திருவாரூர்": [
@@ -603,7 +612,7 @@
       }
     });
 
-    document.getElementById("bookingForm").addEventListener("submit", (e) => {
+    document.getElementById("bookingForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const hub = hubEl.value;
       const pickup = pickupEl.value.trim();
@@ -633,12 +642,13 @@
         driverFare, fee, totalFare, ticket, remarks, audioUrl: ""
       };
 
-      fetch(SCRIPT_URL, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify(payload)
-      }).catch(() => {});
+      try {
+        await sendToSheet(payload);
+      } catch (error) {
+        console.error("Booking could not be sent to Google Sheets:", error);
+        statusMsgEl.textContent = "பதிவை Google Sheet-க்கு அனுப்ப முடியவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.";
+        return;
+      }
 
       const msg =
         `🚖 *DINTRA* | ${hub} | ⏰ ${pickupTimeEl.value} (Bus ${reachTimeEl.value})\n` +
